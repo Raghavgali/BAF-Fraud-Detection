@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width", initial-scale="1.0"/>
+    <title> Bank Account Opening Fraud Detector </title>
+    <link rel="stylesheet" href="/static/style.css"/>
+</head>
+<body>
+    <div class ="container">
+    <h1>
+        Bank Account Opening Fraud Detector
+    </h1>
+    <div>
+        <h2>
+            <strong>Project Goal:</strong> This app predicts the likelihood of a bank account application being fraudulent, trained on the <a href="https://www.kaggle.com/datasets/feedzai/bank-account-fraud">BAF Base Dataset</a> created by Feedzai. The goal is to ensure fraud is caught early in the onboarding pipeline. A custom XGBoost model was trained and tuned for 5% False Positive Rate (FPR) to balance between catching fraud and reducing inconvenience to legitimate users.
+            <br><br>
+            <strong>Dataset Summary:</strong> The BAF dataset contains 1M synthetic tabular records per variant, generated using a CTGAN model from anonymized real banking data. It includes realistic behavioral and financial features. The base version used here avoids any artificial bias, making it suitable for fair ML evaluation.
+            <br><br>
+            <strong>Features used in training:</strong>
+        </h2>
+            <h3>
+                <ul>
+                    <li><strong>income</strong>: Annual income decile [0.1–0.9]</li>
+                    <li><strong>name_email_similarity</strong>: How similar applicant name and email are [0–1]</li>
+                    <li><strong>prev_address_months_count</strong>, <strong>current_address_months_count</strong>: Time spent in past/current addresses [-1 to 429 months]</li>
+                    <li><strong>customer_age</strong>: Rounded to decade [10–90]</li>
+                    <li><strong>days_since_request</strong>: Days since application [0–79]</li>
+                    <li><strong>intended_balcon_amount</strong>: Initial deposit amount (negative = missing)</li>
+                    <li><strong>zip_count_4w</strong>, <strong>velocity_6h</strong>, <strong>velocity_24h</strong>, <strong>velocity_4w</strong>: Aggregated location & time-based activity</li>
+                    <li><strong>bank_branch_count_8w</strong>: Apps in same branch (8 weeks)</li>
+                    <li><strong>date_of_birth_distinct_emails_4w</strong>: Unique emails sharing DoB in 4w</li>
+                    <li><strong>credit_risk_score</strong>: Bank's internal fraud risk score</li>
+                    <li><strong>email_is_free</strong>, <strong>phone_home_valid</strong>, <strong>phone_mobile_valid</strong>: Email type and phone validity</li>
+                    <li><strong>bank_months_count</strong>: Account age (in months)</li>
+                    <li><strong>has_other_cards</strong>, <strong>foreign_request</strong>, <strong>keep_alive_session</strong>: Binary flags for card ownership, cross-border activity, and session behavior</li>
+                    <li><strong>proposed_credit_limit</strong>: Requested credit line [200–2000]</li>
+                    <li><strong>session_length_in_minutes</strong>: Session time [-1 to 107]</li>
+                    <li><strong>device_distinct_emails_8w</strong>: Device-based account diversity</li>
+                    <li><strong>month</strong>: Application month</li>
+                    <li><strong>payment_type</strong>, <strong>employment_status</strong>, <strong>housing_status</strong>, <strong>source</strong>, <strong>device_os</strong>: Categorical variables about applicant and platform</li>
+                </ul>
+                <br>
+                <h2>
+                <strong>Model Performance:</strong> The XGBoost model was tuned to 5% FPR and trained using stratified time-split evaluation to avoid data leakage.
+                <br><br>
+                <strong>Classification Metrics:</strong>
+                <br>
+                <img src="/static/XGBoostMetrics.png" alt="XGBoost Classification Metrics" width="800">
+                </h2>
+            </h3>
+    </div>
+    <h2>
+        Please enter the below fields to make a prediction
+    </h2>
+    <label for="input-mode">Select Input Mode:</label>
+    <select id="input-mode" onchange="toggleInputMode()">
+        <option value="none">None</option> 
+        <option value="fields">Individual Fields</option>
+        <option value="dictionary">JSON Dictionary</option>
+    </select>
+    <form id="predict-form" onsubmit="return false;">
+        <div id="dictionary-input" style="display:none; margin-top: 1rem;">
+            <label for="json-input">Enter JSON Dictionary:</label>
+            <textarea id="json-input" name="json-input" rows="15" cols="60" placeholder='{"income": 4500, "customer_age": 30, ...}'></textarea>
+            <button type="submit">Predict</button>
+        </div>
+        <div id="fields-input" style="display: none;">
+            <label for="income">Income:</label>
+            <input type="number" id="income" name="income" step="0.01"/>
+
+            <label for="customer_age">Customer Age:</label>
+            <input type="number" id="customer_age" name="customer_age"/>
+
+            <label for="name_email_similarity">Name Email Similarity:</label>
+            <input type="number" id="name_email_similarity" name="name_email_similarity" step="0.01" />
+
+            <label for="prev_address_months_count">Previous Address Months Count:</label>
+            <input type="number" id="prev_address_months_count" name="prev_address_months_count" />
+
+            <label for="current_address_months_count">Current Address Months Count:</label>
+            <input type="number" id="current_address_months_count" name="current_address_months_count" />
+
+            <label for="days_since_request">Days Since Request:</label>
+            <input type="number" id="days_since_request" name="days_since_request" step="0.01" />
+
+            <label for="intended_balcon_amount">Intended Balance Amount:</label>
+            <input type="number" id="intended_balcon_amount" name="intended_balcon_amount" step="0.01" />
+
+            <label for="zip_count_4w">Zip Count (4 Weeks):</label>
+            <input type="number" id="zip_count_4w" name="zip_count_4w" />
+
+            <label for="velocity_6h">Velocity (6h):</label>
+            <input type="number" id="velocity_6h" name="velocity_6h" step="0.01" />
+
+            <label for="velocity_24h">Velocity (24h):</label>
+            <input type="number" id="velocity_24h" name="velocity_24h" step="0.01" />
+
+            <label for="velocity_4w">Velocity (4w):</label>
+            <input type="number" id="velocity_4w" name="velocity_4w" step="0.01" />
+
+            <label for="bank_branch_count_8w">Bank Branch Count (8w):</label>
+            <input type="number" id="bank_branch_count_8w" name="bank_branch_count_8w" />
+
+            <label for="date_of_birth_distinct_emails_4w">DOB Distinct Emails (4w):</label>
+            <input type="number" id="date_of_birth_distinct_emails_4w" name="date_of_birth_distinct_emails_4w" />
+
+            <label for="credit_risk_score">Credit Risk Score:</label>
+            <input type="number" id="credit_risk_score" name="credit_risk_score" />
+
+            <label for="email_is_free">Email is Free (0 or 1):</label>
+            <input type="number" id="email_is_free" name="email_is_free" />
+
+            <label for="phone_home_valid">Phone Home Valid (0 or 1):</label>
+            <input type="number" id="phone_home_valid" name="phone_home_valid" />
+
+            <label for="phone_mobile_valid">Phone Mobile Valid (0 or 1):</label>
+            <input type="number" id="phone_mobile_valid" name="phone_mobile_valid" />
+
+            <label for="bank_months_count">Bank Months Count:</label>
+            <input type="number" id="bank_months_count" name="bank_months_count" />
+
+            <label for="has_other_cards">Has Other Cards (0 or 1):</label>
+            <input type="number" id="has_other_cards" name="has_other_cards" />
+
+            <label for="proposed_credit_limit">Proposed Credit Limit:</label>
+            <input type="number" id="proposed_credit_limit" name="proposed_credit_limit" step="0.01" />
+
+            <label for="foreign_request">Foreign Request (0 or 1):</label>
+            <input type="number" id="foreign_request" name="foreign_request" />
+
+            <label for="session_length_in_minutes">Session Length (minutes):</label>
+            <input type="number" id="session_length_in_minutes" name="session_length_in_minutes" step="0.01" />
+
+            <label for="keep_alive_session">Keep Alive Session (0 or 1):</label>
+            <input type="number" id="keep_alive_session" name="keep_alive_session" />
+
+            <label for="device_distinct_emails_8w">Device Distinct Emails (8w):</label>
+            <input type="number" id="device_distinct_emails_8w" name="device_distinct_emails_8w" />
+
+            <label for="month">Month (1-12):</label>
+            <input type="number" id="month" name="month" />
+
+            <label for="payment_type">Payment Type:</label>
+            <input type="text" id="payment_type" name="payment_type" />
+
+            <label for="employment_status">Employment Status:</label>
+            <input type="text" id="employment_status" name="employment_status" />
+
+            <label for="housing_status">Housing Status:</label>
+            <input type="text" id="housing_status" name="housing_status" />
+
+            <label for="source">Source:</label>
+            <input type="text" id="source" name="source" />
+
+            <label for="device_os">Device OS:</label>
+            <input type="text" id="device_os" name="device_os" />
+
+            <button type="button" onclick="predict()">Predict</button>
+        </div>
+    </form>
+</div>
+<script src="/static/script.js"></script>
+</body>
+</html>

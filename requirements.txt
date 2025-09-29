@@ -1,0 +1,36 @@
+# Core data science (pin to NumPy 1.x compatible stack to avoid ABI crashes)
+numpy==1.24.4
+pandas==1.5.3
+scikit-learn==1.2.2
+matplotlib==3.7.1
+seaborn==0.12.2
+plotly>=5.15.0
+nbformat==5.9.0
+imbalanced-learn==0.10.1
+lightgbm
+xgboost==3.0.4
+psutil==7.0.0
+
+# Arrow / parquet stack pinned for NumPy 1.x ABI
+pyarrow==11.0.0
+
+# Synthetic data
+sdv==1.17.4
+
+# ML lifecycle
+mlflow==2.3.0
+
+# (Optional) web serving for local APIs
+gunicorn==20.1.0
+
+# Pin pendulum to v2 for tools that import pendulum.tz.*
+pendulum>=2.1.2,<3.0.0
+
+# Aws cli for programatically accessing AWS services 
+awscli 
+s3fs
+psycopg2-binary>=2.9
+
+
+fastapi==0.116.1
+uvicorn==0.35.0
