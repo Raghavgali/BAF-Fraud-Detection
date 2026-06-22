@@ -1,0 +1,73 @@
+# pyproject.toml — project metadata + dependency groups (main=serve, train, dev) + ruff/pytest config
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry]
+name = "fraud-detection-service"
+version = "1.0.0"
+description = "Production ML pipeline and API for real-time fraud detection."
+authors = ["Raghav <ragavgsm21@gmail.com>"]
+readme = "README.md"
+packages = [{include = "fraud_detection", from = "src"}]
+
+# ── Main = serving runtime (Docker serve image: `poetry install --only main`) ──
+[tool.poetry.dependencies]
+python = ">=3.11,<3.13"
+
+# Core ML (needed at serve time to load + run the model)
+scikit-learn = ">=1.6,<1.7"   # pinned to 1.6.x for imbalanced-learn 0.13 compatibility
+xgboost = "^2.0.0"
+
+# Data processing
+pandas = "^2.2.0"
+numpy = "^1.26.0"
+pyarrow = "^15.0.0"
+
+# API serving
+fastapi = "^0.110.0"
+uvicorn = {extras = ["standard"], version = "^0.28.0"}
+pydantic = "^2.6.0"
+pydantic-settings = "^2.2.0"
+
+# ML lifecycle (serving loads models:/fraud_xgb@champion from the registry)
+mlflow = "^2.11.0"
+boto3 = "^1.34.0"            # MLflow artifact access against MinIO/S3
+
+# Monitoring & logging
+prometheus-client = "^0.20.0"
+prometheus-fastapi-instrumentator = "^7.0.0"
+loguru = "^0.7.2"
+
+# ── Training-only deps (not shipped in the serve image) ──
+[tool.poetry.group.train.dependencies]
+imbalanced-learn = "^0.13.0"   # SMOTE / NearMiss (0.13 supports scikit-learn 1.6)
+pandera = "^0.20.0"            # data/input schema validation
+evidently = "^0.4.30"          # drift detection (bump if Phase 4 needs newer APIs)
+optuna = "^3.6.0"              # hyperparameter tuning
+
+# ── Dev tooling ──
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.1.0"
+pytest-cov = "^4.1.0"
+httpx = "^0.27.0"              # FastAPI TestClient / integration tests
+ruff = "^0.3.0"
+pre-commit = "^3.6.0"
+ipykernel = "^6.29.0"         # run notebooks against the project venv
+matplotlib = "^3.8.0"         # EDA notebook plots
+seaborn = "^0.13.0"           # EDA notebook plots
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["fraud_detection"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "--cov=fraud_detection --cov-report=term-missing"

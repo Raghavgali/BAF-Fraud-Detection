@@ -1,0 +1,1 @@
+# prometheus.yml — scrape config for the FastAPI serving /metrics endpoint

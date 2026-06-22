@@ -1,0 +1,1 @@
+# ci.yml — GitHub Actions: ruff + black --check + pytest (unit/integration) + docker build
