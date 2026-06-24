@@ -171,6 +171,33 @@ fraud_detection_mlops/
       mobile money — current README is mismatched), architecture diagram, one-command quickstart,
       MLflow/Grafana screenshots, map of which pillar lives where.
 
+### Phase 9 — Public demo + live simulation (Modal + Vercel) — portfolio "click-and-try"
+**Goal:** remove friction so anyone can test the model and watch the MLOps loop *without reading code*.
+Hosted cheaply on Modal ($30/mo free credits, scale-to-zero ≈ near-zero cost) + Vercel (frontend).
+The local `docker compose` stack remains the "real topology" showcase; this is the public-facing slice.
+
+- [ ] **Fraud simulator** — generates synthetic transactions, POSTs to `/predict`, and feeds true labels
+      back via a `/feedback` endpoint (simulates delayed chargeback labels). Drives the live dashboards.
+- [ ] **Deliberate drift injection** — since BAF is a *static* dataset, the simulator shifts feature
+      distributions / fraud rate over simulated "months" to create drift. **Framed honestly as a
+      controlled drift simulation, not organic drift.**
+- [ ] **Serving** — FastAPI as a Modal web endpoint (scale-to-zero; cold start acceptable for a demo).
+- [ ] **Scheduled retraining** — Modal Cron (`Period(days≈90)`); quarterly is fine for a portfolio.
+      Heavy job (8GB+), runs in minutes, trivial credit. No always-on orchestrator needed in the cloud.
+- [ ] **Drift → retrain trigger** — a weekly/monthly Modal Cron drift check that calls the retrain
+      function when injected drift exceeds threshold (the hosted version of the Phase 5 loop).
+- [ ] **Frontend (Vercel)** — model test UI + embedded dashboards (throughput, fraud rate, drift gauge,
+      champion version/threshold) so reviewers see the system working at a glance.
+
+**Open decisions (resolve when we reach this phase):**
+- *Registry persistence:* simple `modal.Volume`/Cloudflare R2 "latest model" (recommended — 80% of the
+  credibility, 20% of the effort) **vs** full hosted MLflow (Neon/Supabase Postgres + R2).
+- *Orchestrator:* keep Airflow as a **local-only** showcase + Modal Cron for the hosted loop (recommended,
+  "I know Airflow" résumé signal) **vs** drop Airflow entirely and use Modal Cron as the only orchestrator.
+
+**Notes:** the quarterly cadence is the key simplifier — it removes any need for 24/7 cloud orchestration.
+This phase *extends* the plan; Phases 0–8 are unchanged. Build last, after the local loop works end-to-end.
+
 ---
 
 ## Key Decisions
@@ -208,6 +235,6 @@ fraud_detection_mlops/
 ## Suggested build order for coding along
 Phase 0 → 1 (get a signed, registered model locally) → 2 (stand up MLflow+MinIO+Postgres) →
 3 (serve from registry) → 4 (monitoring) → 6 (tests/CI, in parallel from the start) →
-5 (orchestration) → 8 (docs) → 7 (optional Terraform).
+5 (orchestration) → 8 (docs) → 7 (optional Terraform) → 9 (public Modal/Vercel demo + simulator, last).
 ```
 ```

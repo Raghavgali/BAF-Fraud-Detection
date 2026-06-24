@@ -1,1 +1,24 @@
-# prometheus.yml — scrape config for the FastAPI serving /metrics endpoint
+global:
+  scrape_interval: 15s 
+  external_labels:
+    monitor: 'fraud-detection'
+
+scrape_configs:
+  # The serving API - instrumented with prometheus-fastapi-instrumentor.
+  # 'api' is the docker-compose service name; 8000 is the in-container port.
+  # /metrics is the default path, so no metrics_path needed.
+  - job_name: 'fraud-api' 
+    static_configs:
+      - targets: ['api:8000']
+
+  # Pushgateway - holds metrics pushed by the batch drift job (run_drift.py).
+  # honor_labels keeps the job/instance labels the job sets, not Prometheus'.
+  - job_name: 'pushgateway'
+    honor_labels: true
+    static_configs:
+      - targets: ['pushgateway:9091']
+
+  # Prometheus scraping itself - standard self-monitoring.
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']

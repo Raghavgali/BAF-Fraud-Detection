@@ -1,1 +1,207 @@
-# docker-compose.yml — full local stack: postgres, minio, mlflow, api, prometheus, grafana, airflow
+# Local MLOps stack. Credentials/config come from .env (copy from .env.example).
+# `docker compose up` starts the Phase-2 core (postgres, minio, minio-init, mlflow).
+# Later-phase services are behind profiles:
+#   docker compose --profile serving up        # Phase 3 (api)
+#   docker compose --profile monitoring up      # Phase 4 (prometheus, grafana)
+#   docker compose --profile orchestration up   # Phase 5 (airflow)
+
+networks:
+  fraud_detection_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  minio_data:
+  prometheus_data:
+  grafana_data:
+  airflow_logs:
+
+services:
+  # ─────────────────────────────────────────────────────────────
+  # 1. CENTRAL DATABASE — MLflow metadata (+ Airflow DB via init script)
+  # ─────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: fraud_detection_postgres
+    networks: [fraud_detection_network]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mlflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mlflow}
+      POSTGRES_DB: ${POSTGRES_DB:-mlflow}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Creates the 'airflow' DB on first volume init (see the script header).
+      - ./infra/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mlflow} -d ${POSTGRES_DB:-mlflow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ─────────────────────────────────────────────────────────────
+  # 2. OBJECT STORAGE — S3-compatible artifact store
+  # ─────────────────────────────────────────────────────────────
+  minio:
+    image: minio/minio:RELEASE.2024-01-28T22-35-53Z
+    container_name: fraud_detection_minio
+    networks: [fraud_detection_network]
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # web console
+    volumes:
+      - minio_data:/data
+    environment:
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:-minioadmin}
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ─────────────────────────────────────────────────────────────
+  # 3. MINIO INIT — one-shot: create the artifact bucket, then exit
+  # ─────────────────────────────────────────────────────────────
+  minio-init:
+    image: minio/mc:RELEASE.2024-01-18T07-03-39Z
+    container_name: fraud_detection_minio_init
+    networks: [fraud_detection_network]
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      until mc alias set local http://minio:9000 ${AWS_ACCESS_KEY_ID:-minioadmin} ${AWS_SECRET_ACCESS_KEY:-minioadmin}; do
+        echo 'waiting for minio...'; sleep 2;
+      done &&
+      mc mb --ignore-existing local/${ARTIFACT_BUCKET:-mlflow} &&
+      echo 'bucket ready: ${ARTIFACT_BUCKET:-mlflow}'
+      "
+
+  # ─────────────────────────────────────────────────────────────
+  # 4. MLFLOW — tracking server + model registry
+  #    (installs psycopg2/boto3 at start; the base image ships neither)
+  # ─────────────────────────────────────────────────────────────
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.11.3
+    container_name: fraud_detection_mlflow
+    networks: [fraud_detection_network]
+    ports:
+      - "5000:5000"
+    environment:
+      # Internal endpoint (container-to-container), NOT the host's localhost.
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-minioadmin}
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      MLFLOW_S3_IGNORE_TLS: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    command: >
+      sh -c "pip install --no-cache-dir psycopg2-binary boto3 &&
+      mlflow server
+      --backend-store-uri postgresql://${POSTGRES_USER:-mlflow}:${POSTGRES_PASSWORD:-mlflow}@postgres:5432/${POSTGRES_DB:-mlflow}
+      --default-artifact-root s3://${ARTIFACT_BUCKET:-mlflow}/
+      --host 0.0.0.0 --port 5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 90s   # pip install + server boot before first check
+
+  # ─────────────────────────────────────────────────────────────
+  # 5. API — FastAPI serving [profile: serving]
+  # ─────────────────────────────────────────────────────────────
+  api:
+    profiles: ["serving"]
+    build:
+      context: .
+      dockerfile: Dockerfile   # created in Phase 3
+    container_name: fraud_detection_api
+    networks: [fraud_detection_network]
+    ports:
+      - "8000:8000"
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000   # to pull model artifacts
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-minioadmin}
+      MODEL_URI: ${MODEL_URI:-models:/fraud_xgb@champion}
+    depends_on:
+      mlflow:
+        condition: service_healthy
+
+  # ─────────────────────────────────────────────────────────────
+  # 6. PROMETHEUS [profile: monitoring]
+  # ─────────────────────────────────────────────────────────────
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v2.49.1
+    container_name: fraud_detection_prometheus
+    networks: [fraud_detection_network]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+
+  # ─────────────────────────────────────────────────────────────
+  # 7. GRAFANA [profile: monitoring]
+  # ─────────────────────────────────────────────────────────────
+  grafana:
+    profiles: ["monitoring"]
+    image: grafana/grafana:10.3.3
+    container_name: fraud_detection_grafana
+    networks: [fraud_detection_network]
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+      # Dashboard JSONs — the provider in dashboards/dashboard.yml reads this path.
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    depends_on:
+      - prometheus
+
+  # ─────────────────────────────────────────────────────────────
+  # 7b. PUSHGATEWAY — sink for the batch drift job's metrics [profile: monitoring]
+  #     (run_drift.py is too short-lived to be scraped directly)
+  # ─────────────────────────────────────────────────────────────
+  pushgateway:
+    profiles: ["monitoring"]
+    image: prom/pushgateway:v1.7.0
+    container_name: fraud_detection_pushgateway
+    networks: [fraud_detection_network]
+    ports:
+      - "9091:9091"
+
+  # ─────────────────────────────────────────────────────────────
+  # 8. AIRFLOW — retrain/drift orchestration [profile: orchestration]
+  # ─────────────────────────────────────────────────────────────
+  airflow:
+    profiles: ["orchestration"]
+    image: apache/airflow:2.8.1-python3.10
+    container_name: fraud_detection_airflow
+    networks: [fraud_detection_network]
+    ports:
+      - "8080:8080"
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-mlflow}:${POSTGRES_PASSWORD:-mlflow}@postgres:5432/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+    volumes:
+      - ./pipelines/dags:/opt/airflow/dags
+      - airflow_logs:/opt/airflow/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: standalone

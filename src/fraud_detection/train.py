@@ -6,9 +6,11 @@ SMOTE + XGBoost recipe, logs a *signed* model to MLflow, and promotes it to the
 """
 
 import os
+from pathlib import Path
 
 import mlflow
 import mlflow.sklearn
+import pandas as pd
 from imblearn.over_sampling import SMOTE
 from imblearn.pipeline import Pipeline
 from loguru import logger
@@ -49,6 +51,26 @@ GATE_MAX_FPR = 0.06  # a little slack around the 5% budget
 GATE_MIN_RECALL = 0.45  # floor below the validated ~0.56 — catches a broken run
 
 MODEL_NAME = "fraud_xgb"
+
+# Drift reference: a frozen sample of the training distribution that monitoring
+# (monitoring/evidently/run_drift.py) compares live traffic against.
+REFERENCE_PATH = Path(os.getenv("REFERENCE_DATA_PATH", "data/reference.parquet"))
+REFERENCE_SAMPLE_ROWS = 10_000
+
+
+def _save_reference_snapshot(features: pd.DataFrame) -> Path:
+    """Freeze a sample of the training features as the drift reference.
+
+    A few thousand rows is plenty for the per-column distribution tests, and
+    keeps the committed/loaded artifact small. The frame carries the raw input
+    columns; the drift job subsets to the model-input schema on its side.
+    """
+    REFERENCE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    n = min(REFERENCE_SAMPLE_ROWS, len(features))
+    sample = features.sample(n=n, random_state=RANDOM_STATE)
+    sample.to_parquet(REFERENCE_PATH)
+    logger.info("Saved drift reference: {} rows -> {}", n, REFERENCE_PATH)
+    return REFERENCE_PATH
 
 
 def build_pipeline(params: dict) -> Pipeline:
@@ -118,6 +140,7 @@ def train_and_log(
         y_test.mean(),
     )
 
+    reference_path = _save_reference_snapshot(X_train)
     pipeline = build_pipeline(params)
 
     with mlflow.start_run() as run:
@@ -149,6 +172,8 @@ def train_and_log(
             signature=signature,
             input_example=X_test.head(5),
         )
+        # Log the drift reference alongside the model for lineage.
+        mlflow.log_artifact(str(reference_path), artifact_path="reference")
 
         _register_and_gate(run_id, threshold, metrics)
 
