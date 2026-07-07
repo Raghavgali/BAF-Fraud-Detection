@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     )
 
     # ── MLflow ──────────────────────────────────────────
-    mlflow_tracking_uri: str = "http://localhost:5000"
+    mlflow_tracking_uri: str = "http://localhost:5001"
     mlflow_experiment_name: str = "fraud_detection"
 
     # ── Model serving ───────────────────────────────────

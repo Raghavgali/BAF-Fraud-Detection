@@ -4,6 +4,10 @@
 #   docker compose --profile serving up        # Phase 3 (api)
 #   docker compose --profile monitoring up      # Phase 4 (prometheus, grafana)
 #   docker compose --profile orchestration up   # Phase 5 (airflow)
+#
+# Each service has a mem_limit (a ceiling, not a reservation) so no container can
+# balloon and take down a memory-constrained host. Tuned for an 8 GB machine; pair
+# with a ~4 GB Docker Desktop memory cap and run one profile at a time.
 
 networks:
   fraud_detection_network:
@@ -24,6 +28,7 @@ services:
     image: postgres:15-alpine
     container_name: fraud_detection_postgres
     networks: [fraud_detection_network]
+    mem_limit: 256m
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mlflow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mlflow}
@@ -47,6 +52,7 @@ services:
     image: minio/minio:RELEASE.2024-01-28T22-35-53Z
     container_name: fraud_detection_minio
     networks: [fraud_detection_network]
+    mem_limit: 512m
     ports:
       - "9000:9000"   # S3 API
       - "9001:9001"   # web console
@@ -57,7 +63,8 @@ services:
       MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:-minioadmin}
     command: server /data --console-address ":9001"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      # This image ships mc but not curl/wget; mc ready is MinIO's own readiness check.
+      test: ["CMD", "mc", "ready", "local"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -89,8 +96,11 @@ services:
     image: ghcr.io/mlflow/mlflow:v2.11.3
     container_name: fraud_detection_mlflow
     networks: [fraud_detection_network]
+    mem_limit: 1g   # headroom for the boot-time pip install spike + server
     ports:
-      - "5000:5000"
+      # Host 5001 -> container 5000. Host side avoids the macOS AirPlay Receiver,
+      # which binds 5000. Container-internal port stays 5000 (see mlflow:5000 refs).
+      - "5001:5000"
     environment:
       # Internal endpoint (container-to-container), NOT the host's localhost.
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-minioadmin}
@@ -125,6 +135,7 @@ services:
       dockerfile: Dockerfile   # created in Phase 3
     container_name: fraud_detection_api
     networks: [fraud_detection_network]
+    mem_limit: 768m
     ports:
       - "8000:8000"
     environment:
@@ -145,6 +156,7 @@ services:
     image: prom/prometheus:v2.49.1
     container_name: fraud_detection_prometheus
     networks: [fraud_detection_network]
+    mem_limit: 512m
     ports:
       - "9090:9090"
     volumes:
@@ -159,6 +171,7 @@ services:
     image: grafana/grafana:10.3.3
     container_name: fraud_detection_grafana
     networks: [fraud_detection_network]
+    mem_limit: 512m
     ports:
       - "3000:3000"
     volumes:
@@ -181,6 +194,7 @@ services:
     image: prom/pushgateway:v1.7.0
     container_name: fraud_detection_pushgateway
     networks: [fraud_detection_network]
+    mem_limit: 128m
     ports:
       - "9091:9091"
 
@@ -192,6 +206,7 @@ services:
     image: apache/airflow:2.8.1-python3.10
     container_name: fraud_detection_airflow
     networks: [fraud_detection_network]
+    mem_limit: 1536m   # Airflow standalone is heavy; on 8 GB run it mostly alone
     ports:
       - "8080:8080"
     environment:

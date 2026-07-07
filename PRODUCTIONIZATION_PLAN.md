@@ -219,7 +219,7 @@ This phase *extends* the plan; Phases 0–8 are unchanged. Build last, after the
 ---
 
 ## Verification (end-to-end)
-1. `make up` → all services healthy; MLflow `:5000`, MinIO console, Grafana `:3000`, Airflow `:8080`.
+1. `make up` → all services healthy; MLflow `:5001`, MinIO console, Grafana `:3000`, Airflow `:8080`.
 2. `make train` → run in MLflow with **logged signature + input_example**, model registered as
    `fraud_xgb`, `@champion` set only if gate passes; threshold logged as a param.
 3. `curl :8000/health` → `model_loaded: true` + version; `POST :8000/predict` with the sample payload
