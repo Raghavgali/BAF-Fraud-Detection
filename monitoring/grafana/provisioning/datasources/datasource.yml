@@ -1,0 +1,16 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus           # plugin id — lowercase, NOT the display name
+    uid: fraud-prometheus      # fixed uid so dashboards reference it deterministically
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    version: 1
+    editable: true
+    jsonData:
+      httpMethod: POST
+      manageAlerts: true
+      prometheusType: Prometheus
+      timeInterval: 15s        # camelCase; matches Prometheus' scrape_interval
