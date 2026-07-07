@@ -13,6 +13,7 @@ from prometheus_client import Counter, Gauge, Histogram
 from prometheus_fastapi_instrumentator import Instrumentator
 
 from fraud_detection.config import get_settings
+from fraud_detection.monitoring import traffic
 from fraud_detection.serving.schemas import PredictionResponse, TransactionPayload
 
 settings = get_settings()
@@ -75,6 +76,10 @@ async def lifespan(app: FastAPI):
         MODEL_LOADED.set(0)
         logger.error("Model load failed: {}", e)  # stay up; /health reports not-loaded
     yield
+    try:
+        traffic.flush()  # persist the last partial buffer on shutdown
+    except Exception as e:  # never let telemetry cleanup block shutdown
+        logger.warning("Final traffic flush failed: {}", e)
     STATE["model"] = None  # shutdown cleanup
 
 
@@ -123,6 +128,13 @@ def predict(payload: TransactionPayload):
 
     SCORE.observe(prob)
     PREDICTIONS.labels(predicted_class="fraud" if is_fraud else "legit").inc()
+
+    # Capture the raw request for drift monitoring (best-effort: telemetry must
+    # never break scoring). The drift job compares this against the reference.
+    try:
+        traffic.record(payload.model_dump())
+    except Exception as e:
+        logger.warning("Traffic capture failed: {}", e)
 
     return PredictionResponse(
         fraud_probability=prob,

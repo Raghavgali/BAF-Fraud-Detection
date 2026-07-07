@@ -135,11 +135,16 @@ def _model_env(tiny_model_uri):
 
 
 @pytest.fixture
-def client(_model_env):
+def client(_model_env, tmp_path):
     """A TestClient with the tiny model loaded via the lifespan hook."""
     from fastapi.testclient import TestClient
 
+    from fraud_detection.monitoring import traffic
     from fraud_detection.serving import app as appmod
+
+    # Redirect traffic capture to a tmp file so /predict calls in tests don't
+    # write into the repo's data/ directory.
+    traffic.CURRENT_PATH = tmp_path / "current.parquet"
 
     with TestClient(appmod.app) as test_client:
         yield test_client
