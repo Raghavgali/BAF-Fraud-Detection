@@ -44,13 +44,13 @@ def test_rejects_extra_column(synthetic_df):
         InputSchema.validate(bad)
 
 
-def test_split_preserves_size_and_fraud_rate(synthetic_df):
-    X_train, X_test, y_train, y_test = split_data(  # noqa: N806
-        synthetic_df, test_size=0.2, random_state=0
-    )
+def test_temporal_split_holds_out_latest_months(synthetic_df):
+    X_train, X_test, _, _ = split_data(synthetic_df, month_cutoff=6)  # noqa: N806
+    # Every row is accounted for and the target is separated out.
     assert len(X_train) + len(X_test) == len(synthetic_df)
-    assert len(X_test) == pytest.approx(0.2 * len(synthetic_df), abs=1)
-    # stratification keeps both folds at (nearly) the same fraud rate
-    assert abs(y_train.mean() - y_test.mean()) < 0.02
-    # target column is separated out of the feature matrices
     assert "fraud_bool" not in X_train.columns
+    # The defining invariant of a *time* split: no future month leaks into
+    # training, and the test set is exactly the months at/after the cutoff.
+    assert X_train["month"].max() < 6
+    assert X_test["month"].min() >= 6
+    assert set(X_test["month"].unique()) <= {6, 7}

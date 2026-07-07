@@ -24,10 +24,14 @@ TARGET: str = "fraud_bool"
 #   - device_fraud_count       → constant column (zero variance)
 #   - prev_address_months_count→ >70% missing (-1 sentinel)
 #   - intended_balcon_amount   → >70% missing (negative sentinel)
+#   - month                    → raw calendar index; not a generalizing feature
+#     (all test months lie beyond the training range) and it doubles as the
+#     temporal split / drift key, so it stays out of the model's inputs.
 DROP_COLS: list[str] = [
     "device_fraud_count",
     "prev_address_months_count",
     "intended_balcon_amount",
+    "month",
 ]
 
 # Columns whose missingness is encoded as the sentinel -1; imputed with the

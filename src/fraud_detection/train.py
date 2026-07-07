@@ -134,9 +134,14 @@ def train_and_log(
     df = load_data(data_path)
     X_train, X_test, y_train, y_test = split_data(df)  # noqa: N806 (X = feature matrix)
     logger.info(
-        "Train {} / Test {} (test fraud rate {:.3%})",
+        "Temporal split — train {} (months {}-{}) / "
+        "test {} (months {}-{}, fraud {:.3%})",
         X_train.shape,
+        int(X_train["month"].min()),
+        int(X_train["month"].max()),
         X_test.shape,
+        int(X_test["month"].min()),
+        int(X_test["month"].max()),
         y_test.mean(),
     )
 

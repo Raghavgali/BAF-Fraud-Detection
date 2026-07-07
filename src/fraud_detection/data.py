@@ -11,13 +11,15 @@ from pathlib import Path
 import pandas as pd
 import pandera as pa
 from pandera.typing import Series
-from sklearn.model_selection import train_test_split
 
 from fraud_detection.features import TARGET
 
-# Stratified split keeps both folds at the production-like ~1% fraud rate.
-TEST_SIZE: float = 0.20
-RANDOM_STATE: int = 42
+# Temporal split: fit on the earlier months, hold out the latest as the test set.
+# BAF's `month` (0–7) is a real time index and fraud prevalence rises across it, so a
+# time-based split mirrors production (train on the past, score the future) and drops
+# the random split's optimism from mixing future-month rows into training. On Base,
+# months 0–5 vs 6–7 lands at ~80/20 — the same holdout fraction as the old split.
+TEST_MONTH_CUTOFF: int = 6  # rows with month >= cutoff form the held-out test set
 
 # Documented category sets from the BAF datasheet (used for schema validation).
 _PAYMENT_TYPES = ["AA", "AB", "AC", "AD", "AE"]
@@ -111,20 +113,22 @@ def load_data(path: str | Path) -> pd.DataFrame:
 
 def split_data(
     df: pd.DataFrame,
-    test_size: float = TEST_SIZE,
-    random_state: int = RANDOM_STATE,
+    month_cutoff: int = TEST_MONTH_CUTOFF,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
-    """Split into train/test on the real distribution — no resampling here.
+    """Split temporally on ``month``: earlier months train, latest months test.
 
-    Stratified on the target so both folds preserve the ~1% fraud rate; the test
-    set therefore stays production-realistic and is never touched by SMOTE.
-    Feature-column dropping is left to ``features.prepare_X`` downstream — this
-    function only separates the target and splits.
+    Rows with ``month >= month_cutoff`` form the held-out test set; everything
+    earlier is training. This is a time-based split — no shuffling, no
+    stratification — so it mirrors production (fit on the past, score the future)
+    and guarantees no future-month row ever leaks into training, which a random
+    split does not. The test set keeps the real per-month fraud prevalence and is
+    never touched by SMOTE. Feature-column dropping is left to
+    ``features.prepare_X`` downstream — this function only separates the target
+    and splits.
 
     Args:
         df: Validated input frame (see :func:`load_data`).
-        test_size: Fraction held out for the test set.
-        random_state: Seed for a reproducible split.
+        month_cutoff: First month assigned to the test set (default 6 → months 6, 7).
 
     Returns:
         ``(X_train, X_test, y_train, y_test)`` — X frames still include all feature
@@ -132,10 +136,5 @@ def split_data(
     """
     X = df.drop(columns=[TARGET])  # noqa: N806 (X = feature matrix)
     y = df[TARGET]
-    return train_test_split(
-        X,
-        y,
-        test_size=test_size,
-        random_state=random_state,
-        stratify=y,
-    )
+    is_test = X["month"] >= month_cutoff
+    return X[~is_test], X[is_test], y[~is_test], y[is_test]

@@ -1,10 +1,10 @@
 """Pydantic request/response models for the serving API.
 
 TransactionPayload is the per-request validation contract - the serving-side
-counterpart to data.py's pandera schema. Its fields mirror features.py: the 28
-RAW columns the model consumes (4 imputed + 5 categorical + 19 passthrough).
-Deliberately excluded: fraud_bool (target) and the 3 columns prepare_X drops
-(device_fraud_count, prev_address_months_count, intended_balcon_amount)
+counterpart to data.py's pandera schema. Its fields mirror features.py: the 27
+RAW columns the model consumes (4 imputed + 5 categorical + 18 passthrough).
+Deliberately excluded: fraud_bool (target) and the 4 columns prepare_X drops
+(device_fraud_count, prev_address_months_count, intended_balcon_amount, month)
 """
 
 from pydantic import BaseModel, Field
@@ -34,7 +34,6 @@ class TransactionPayload(BaseModel):
     date_of_birth_distinct_emails_4w: int
     credit_risk_score: int
     proposed_credit_limit: float
-    month: int
 
     # - Binary Flags -
     email_is_free: int = Field(ge=0, le=1)
@@ -70,7 +69,6 @@ class TransactionPayload(BaseModel):
                 "date_of_birth_distinct_emails_4w": 5,
                 "credit_risk_score": 150,
                 "proposed_credit_limit": 1500.0,
-                "month": 3,
                 "email_is_free": 1,
                 "phone_home_valid": 0,
                 "phone_mobile_valid": 1,

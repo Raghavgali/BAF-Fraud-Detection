@@ -14,7 +14,7 @@ def test_prepare_x_drops_target_and_eda_columns(synthetic_df):
     assert TARGET not in out.columns
     for col in DROP_COLS:
         assert col not in out.columns
-    assert len(out.columns) == 28  # 32 raw - target - 3 dropped
+    assert len(out.columns) == 27  # 32 raw - target - 4 dropped
     # input frame is not mutated
     assert TARGET in synthetic_df.columns
 
@@ -23,7 +23,7 @@ def test_prepare_x_is_safe_without_target(make_baf):
     # Serve time: incoming payloads have no fraud_bool — must not raise.
     serve_frame = make_baf(n=10).drop(columns=[TARGET])
     out = prepare_X(serve_frame)
-    assert len(out.columns) == 28
+    assert len(out.columns) == 27
 
 
 def test_transformer_handles_unseen_category(synthetic_df):
